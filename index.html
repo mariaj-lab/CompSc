@@ -1,0 +1,1203 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Play, 
+  Pause, 
+  SkipForward, 
+  RotateCcw, 
+  Cpu, 
+  Database, 
+  Info, 
+  Sliders, 
+  CheckCircle2, 
+  ArrowRightLeft, 
+  HelpCircle,
+  Plus,
+  Minus,
+  Binary,
+  Monitor,
+  Terminal,
+  BookOpen,
+  ArrowRight
+} from 'lucide-react';
+
+export default function App() {
+  // Input numbers to add
+  const [num1, setNum1] = useState(5);
+  const [num2, setNum2] = useState(12);
+  
+  // Simulation Controls
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1500); // ms per step
+  const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const [selectedComponent, setSelectedComponent] = useState('CPU');
+  const [showHelpModal, setShowHelpModal] = useState(false);
+
+  // Generate dynamic memory map & micro-steps based on current inputs
+  const getMemory = () => {
+    return [
+      { addr: '0x0', label: 'LDA 0x8', type: 'instruction', desc: 'Load Value 1 from Memory 0x8' },
+      { addr: '0x1', label: 'ADD 0x9', type: 'instruction', desc: 'Add Value 2 from Memory 0x9' },
+      { addr: '0x2', label: 'STA 0xA', type: 'instruction', desc: 'Store Result to Memory 0xA' },
+      { addr: '0x3', label: 'OUT',     type: 'instruction', desc: 'Output the Result' },
+      { addr: '0x4', label: 'HLT',     type: 'instruction', desc: 'Halt Execution' },
+      { addr: '0x5', label: '0',       type: 'data',        desc: 'Unused' },
+      { addr: '0x6', label: '0',       type: 'data',        desc: 'Unused' },
+      { addr: '0x7', label: '0',       type: 'data',        desc: 'Unused' },
+      { addr: '0x8', label: String(num1), type: 'data',     desc: `Value 1 (Input)` },
+      { addr: '0x9', label: String(num2), type: 'data',     desc: `Value 2 (Input)` },
+      { addr: '0xA', label: '0',       type: 'data',        desc: 'Result/Sum placeholder' },
+      { addr: '0xB', label: '0',       type: 'data',        desc: 'Unused' },
+      { addr: '0xC', label: '0',       type: 'data',        desc: 'Unused' },
+      { addr: '0xD', label: '0',       type: 'data',        desc: 'Unused' },
+      { addr: '0xE', label: '0',       type: 'data',        desc: 'Unused' },
+      { addr: '0xF', label: '0',       type: 'data',        desc: 'Unused' },
+    ];
+  };
+
+  // Compile all FDE micro-steps
+  const generateSteps = () => {
+    const memoryInitial = getMemory();
+    const steps = [];
+
+    // --- INSTRUCTION 0: LDA 0x8 (Load value 1 into Accumulator) ---
+    // Fetch 1
+    steps.push({
+      pc: 0, mar: '0x0', mdr: '0', ir: 'NOP', acc: 0, out: null,
+      phase: 'FETCH',
+      title: 'Fetch Instruction Address',
+      desc: 'The Program Counter (PC) holds address 0x0. This address is copied to the Memory Address Register (MAR) via the internal CPU bus.',
+      micro: 'MAR ← PC',
+      active: ['PC', 'MAR', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Fetch 2
+    steps.push({
+      pc: 0, mar: '0x0', mdr: 'LDA 0x8', ir: 'NOP', acc: 0, out: null,
+      phase: 'FETCH',
+      title: 'Read Instruction from Memory',
+      desc: 'The Address Bus points to 0x0. The Control Unit sends a "Read" signal, and the instruction at memory location 0x0 (LDA 0x8) is copied into the Memory Data Register (MDR) via the Data Bus.',
+      micro: 'MDR ← Memory[MAR]',
+      active: ['MAR', 'MDR', 'RAM', 'DATA_BUS', 'ADDRESS_BUS', 'CONTROL_BUS'],
+      activeBus: 'all',
+      memState: [...memoryInitial]
+    });
+    // Fetch 3
+    steps.push({
+      pc: 1, mar: '0x0', mdr: 'LDA 0x8', ir: 'LDA 0x8', acc: 0, out: null,
+      phase: 'FETCH',
+      title: 'Load IR & Increment PC',
+      desc: 'The instruction is moved from the MDR into the Instruction Register (IR). Simultaneously, the PC is incremented to 1 to point to the next instruction.',
+      micro: 'IR ← MDR; PC ← PC + 1',
+      active: ['MDR', 'IR', 'PC', 'CPU_BUS', 'CU'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Decode
+    steps.push({
+      pc: 1, mar: '0x0', mdr: 'LDA 0x8', ir: 'LDA 0x8', acc: 0, out: null,
+      phase: 'DECODE',
+      title: 'Decode Instruction',
+      desc: 'The Control Unit (CU) decodes "LDA 0x8". It interprets this as a command to LOAD the accumulator with the data stored at memory address 0x8.',
+      micro: 'Decode(IR) -> Op: LDA, Target: 0x8',
+      active: ['IR', 'CU'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Execute 1
+    steps.push({
+      pc: 1, mar: '0x8', mdr: 'LDA 0x8', ir: 'LDA 0x8', acc: 0, out: null,
+      phase: 'EXECUTE',
+      title: 'Load Operand Address to MAR',
+      desc: 'To load the data, the address part of the instruction (0x8) is extracted from the IR and loaded into the MAR.',
+      micro: 'MAR ← IR[operand_address]',
+      active: ['IR', 'MAR', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Execute 2
+    steps.push({
+      pc: 1, mar: '0x8', mdr: String(num1), ir: 'LDA 0x8', acc: 0, out: null,
+      phase: 'EXECUTE',
+      title: 'Fetch Operand from Memory',
+      desc: 'The memory address (0x8) is queried. The value stored there (Value 1) is transferred into the MDR.',
+      micro: 'MDR ← Memory[MAR]',
+      active: ['MAR', 'MDR', 'RAM', 'DATA_BUS', 'ADDRESS_BUS', 'CONTROL_BUS'],
+      activeBus: 'all',
+      memState: [...memoryInitial]
+    });
+    // Execute 3
+    steps.push({
+      pc: 1, mar: '0x8', mdr: String(num1), ir: 'LDA 0x8', acc: num1, out: null,
+      phase: 'EXECUTE',
+      title: 'Store Operand in Accumulator',
+      desc: `The value stored in the MDR (${num1}) is moved to the Accumulator (ACC) register inside the ALU, completing the Load operation.`,
+      micro: 'ACC ← MDR',
+      active: ['MDR', 'ACC', 'ALU', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+
+
+    // --- INSTRUCTION 1: ADD 0x9 (Add value 2 to Accumulator) ---
+    // Fetch 1
+    steps.push({
+      pc: 1, mar: '0x1', mdr: String(num1), ir: 'LDA 0x8', acc: num1, out: null,
+      phase: 'FETCH',
+      title: 'Fetch Next Instruction Address',
+      desc: 'The Program Counter (PC) is currently 1. This address is moved to the MAR to find the next instruction.',
+      micro: 'MAR ← PC',
+      active: ['PC', 'MAR', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Fetch 2
+    steps.push({
+      pc: 1, mar: '0x1', mdr: 'ADD 0x9', ir: 'LDA 0x8', acc: num1, out: null,
+      phase: 'FETCH',
+      title: 'Read Instruction from Memory',
+      desc: 'The memory location at 0x1 (ADD 0x9) is retrieved via the data bus and stored inside the MDR.',
+      micro: 'MDR ← Memory[MAR]',
+      active: ['MAR', 'MDR', 'RAM', 'DATA_BUS', 'ADDRESS_BUS', 'CONTROL_BUS'],
+      activeBus: 'all',
+      memState: [...memoryInitial]
+    });
+    // Fetch 3
+    steps.push({
+      pc: 2, mar: '0x1', mdr: 'ADD 0x9', ir: 'ADD 0x9', acc: num1, out: null,
+      phase: 'FETCH',
+      title: 'Load IR & Increment PC',
+      desc: 'The Instruction Register (IR) is updated with the "ADD 0x9" instruction. The PC increments to 2.',
+      micro: 'IR ← MDR; PC ← PC + 1',
+      active: ['MDR', 'IR', 'PC', 'CPU_BUS', 'CU'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Decode
+    steps.push({
+      pc: 2, mar: '0x1', mdr: 'ADD 0x9', ir: 'ADD 0x9', acc: num1, out: null,
+      phase: 'DECODE',
+      title: 'Decode Instruction',
+      desc: 'The Control Unit decodes "ADD 0x9". It identifies it as an Addition operation. The value to add lies at address 0x9.',
+      micro: 'Decode(IR) -> Op: ADD, Target: 0x9',
+      active: ['IR', 'CU'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Execute 1
+    steps.push({
+      pc: 2, mar: '0x9', mdr: 'ADD 0x9', ir: 'ADD 0x9', acc: num1, out: null,
+      phase: 'EXECUTE',
+      title: 'Load Operand Address to MAR',
+      desc: 'The operand target address (0x9) is copied from the Instruction Register into the MAR.',
+      micro: 'MAR ← IR[operand_address]',
+      active: ['IR', 'MAR', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Execute 2
+    steps.push({
+      pc: 2, mar: '0x9', mdr: String(num2), ir: 'ADD 0x9', acc: num1, out: null,
+      phase: 'EXECUTE',
+      title: 'Fetch Operand from Memory',
+      desc: `The memory data bus retrieves the value stored at location 0x9 (${num2}) and loads it into the MDR.`,
+      micro: 'MDR ← Memory[MAR]',
+      active: ['MAR', 'MDR', 'RAM', 'DATA_BUS', 'ADDRESS_BUS', 'CONTROL_BUS'],
+      activeBus: 'all',
+      memState: [...memoryInitial]
+    });
+    // Execute 3
+    steps.push({
+      pc: 2, mar: '0x9', mdr: String(num2), ir: 'ADD 0x9', acc: num1 + num2, out: null,
+      phase: 'EXECUTE',
+      title: 'ALU Performs Addition',
+      desc: `The Arithmetic Logic Unit (ALU) takes the current Accumulator value (${num1}) and the fetched MDR value (${num2}), calculates their sum (${num1 + num2}), and saves it back into the Accumulator (ACC).`,
+      micro: 'ACC ← ACC + MDR',
+      active: ['ALU', 'ACC', 'MDR', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+
+
+    // --- INSTRUCTION 2: STA 0xA (Store Accumulator to RAM) ---
+    // Fetch 1
+    steps.push({
+      pc: 2, mar: '0x2', mdr: String(num2), ir: 'ADD 0x9', acc: num1 + num2, out: null,
+      phase: 'FETCH',
+      title: 'Fetch Next Instruction Address',
+      desc: 'The Program Counter (PC) is currently 2. This is copied into the MAR to begin fetching the Store instruction.',
+      micro: 'MAR ← PC',
+      active: ['PC', 'MAR', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Fetch 2
+    steps.push({
+      pc: 2, mar: '0x2', mdr: 'STA 0xA', ir: 'ADD 0x9', acc: num1 + num2, out: null,
+      phase: 'FETCH',
+      title: 'Read Instruction from Memory',
+      desc: 'The memory outputs the instruction at address 0x2 (STA 0xA) to the MDR via the Data Bus.',
+      micro: 'MDR ← Memory[MAR]',
+      active: ['MAR', 'MDR', 'RAM', 'DATA_BUS', 'ADDRESS_BUS', 'CONTROL_BUS'],
+      activeBus: 'all',
+      memState: [...memoryInitial]
+    });
+    // Fetch 3
+    steps.push({
+      pc: 3, mar: '0x2', mdr: 'STA 0xA', ir: 'STA 0xA', acc: num1 + num2, out: null,
+      phase: 'FETCH',
+      title: 'Load IR & Increment PC',
+      desc: 'The Instruction Register (IR) is updated with "STA 0xA", and the PC increments to 3.',
+      micro: 'IR ← MDR; PC ← PC + 1',
+      active: ['MDR', 'IR', 'PC', 'CPU_BUS', 'CU'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Decode
+    steps.push({
+      pc: 3, mar: '0x2', mdr: 'STA 0xA', ir: 'STA 0xA', acc: num1 + num2, out: null,
+      phase: 'DECODE',
+      title: 'Decode Instruction',
+      desc: 'The CU decodes "STA 0xA". It recognizes this as a store action: Write the contents of the Accumulator into RAM address 0xA.',
+      micro: 'Decode(IR) -> Op: STA, Target: 0xA',
+      active: ['IR', 'CU'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+    // Execute 1
+    steps.push({
+      pc: 3, mar: '0xA', mdr: String(num1 + num2), ir: 'STA 0xA', acc: num1 + num2, out: null,
+      phase: 'EXECUTE',
+      title: 'Prepare Address and Data',
+      desc: `The target memory address (0xA) is copied to the MAR, and the accumulated value (${num1 + num2}) is copied from the ACC to the MDR to prepare for memory writing.`,
+      micro: 'MAR ← IR[operand]; MDR ← ACC',
+      active: ['MAR', 'MDR', 'ACC', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: [...memoryInitial]
+    });
+
+    // Capture memory state modification
+    const memoryModified = [...memoryInitial];
+    memoryModified[10] = { addr: '0xA', label: String(num1 + num2), type: 'data', desc: 'Calculated Sum (Stored)' };
+
+    // Execute 2
+    steps.push({
+      pc: 3, mar: '0xA', mdr: String(num1 + num2), ir: 'STA 0xA', acc: num1 + num2, out: null,
+      phase: 'EXECUTE',
+      title: 'Write Accumulator to RAM',
+      desc: `The Control Unit pulses a "Write" signal. The value inside the MDR (${num1 + num2}) is routed over the Data Bus and written to memory address 0xA specified by the MAR.`,
+      micro: 'Memory[MAR] ← MDR',
+      active: ['MAR', 'MDR', 'RAM', 'DATA_BUS', 'ADDRESS_BUS', 'CONTROL_BUS'],
+      activeBus: 'all',
+      memState: memoryModified
+    });
+
+
+    // --- INSTRUCTION 3: OUT (Display Sum in Output) ---
+    // Fetch 1
+    steps.push({
+      pc: 3, mar: '0x3', mdr: String(num1 + num2), ir: 'STA 0xA', acc: num1 + num2, out: null,
+      phase: 'FETCH',
+      title: 'Fetch Next Instruction Address',
+      desc: 'The Program Counter (PC) is 3. This address is moved to the MAR.',
+      micro: 'MAR ← PC',
+      active: ['PC', 'MAR', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: memoryModified
+    });
+    // Fetch 2
+    steps.push({
+      pc: 3, mar: '0x3', mdr: 'OUT', ir: 'STA 0xA', acc: num1 + num2, out: null,
+      phase: 'FETCH',
+      title: 'Read Instruction from Memory',
+      desc: 'The instruction at address 0x3 (OUT) is fetched via the Data Bus and placed inside the MDR.',
+      micro: 'MDR ← Memory[MAR]',
+      active: ['MAR', 'MDR', 'RAM', 'DATA_BUS', 'ADDRESS_BUS', 'CONTROL_BUS'],
+      activeBus: 'all',
+      memState: memoryModified
+    });
+    // Fetch 3
+    steps.push({
+      pc: 4, mar: '0x3', mdr: 'OUT', ir: 'OUT', acc: num1 + num2, out: null,
+      phase: 'FETCH',
+      title: 'Load IR & Increment PC',
+      desc: 'The IR is loaded with "OUT". The Program Counter (PC) is incremented to 4.',
+      micro: 'IR ← MDR; PC ← PC + 1',
+      active: ['MDR', 'IR', 'PC', 'CPU_BUS', 'CU'],
+      activeBus: 'none',
+      memState: memoryModified
+    });
+    // Decode
+    steps.push({
+      pc: 4, mar: '0x3', mdr: 'OUT', ir: 'OUT', acc: num1 + num2, out: null,
+      phase: 'DECODE',
+      title: 'Decode Instruction',
+      desc: 'The CU decodes "OUT". It identifies it as an I/O instruction that directs the contents of the Accumulator to the system Output device.',
+      micro: 'Decode(IR) -> Op: OUT',
+      active: ['IR', 'CU'],
+      activeBus: 'none',
+      memState: memoryModified
+    });
+    // Execute
+    steps.push({
+      pc: 4, mar: '0x3', mdr: 'OUT', ir: 'OUT', acc: num1 + num2, out: num1 + num2,
+      phase: 'EXECUTE',
+      title: 'Output Sum to Display',
+      desc: `The Accumulator contents (${num1 + num2}) are sent directly to the Output display.`,
+      micro: 'Output ← ACC',
+      active: ['ACC', 'OUT_DEV', 'ALU'],
+      activeBus: 'none',
+      memState: memoryModified
+    });
+
+
+    // --- INSTRUCTION 4: HLT (Halt execution) ---
+    // Fetch 1
+    steps.push({
+      pc: 4, mar: '0x4', mdr: 'OUT', ir: 'OUT', acc: num1 + num2, out: num1 + num2,
+      phase: 'FETCH',
+      title: 'Fetch Halt Instruction',
+      desc: 'The Program Counter (PC) is 4. This is copied into the MAR to execute the final instruction.',
+      micro: 'MAR ← PC',
+      active: ['PC', 'MAR', 'CPU_BUS'],
+      activeBus: 'none',
+      memState: memoryModified
+    });
+    // Fetch 2
+    steps.push({
+      pc: 4, mar: '0x4', mdr: 'HLT', ir: 'OUT', acc: num1 + num2, out: num1 + num2,
+      phase: 'FETCH',
+      title: 'Read HLT from Memory',
+      desc: 'The HLT instruction at address 0x4 is moved to the MDR.',
+      micro: 'MDR ← Memory[MAR]',
+      active: ['MAR', 'MDR', 'RAM', 'DATA_BUS', 'ADDRESS_BUS', 'CONTROL_BUS'],
+      activeBus: 'all',
+      memState: memoryModified
+    });
+    // Fetch 3
+    steps.push({
+      pc: 5, mar: '0x4', mdr: 'HLT', ir: 'HLT', acc: num1 + num2, out: num1 + num2,
+      phase: 'FETCH',
+      title: 'Load IR & Increment PC',
+      desc: 'The instruction is loaded into the IR and the PC is incremented to 5.',
+      micro: 'IR ← MDR; PC ← PC + 1',
+      active: ['MDR', 'IR', 'PC', 'CPU_BUS', 'CU'],
+      activeBus: 'none',
+      memState: memoryModified
+    });
+    // Decode
+    steps.push({
+      pc: 5, mar: '0x4', mdr: 'HLT', ir: 'HLT', acc: num1 + num2, out: num1 + num2,
+      phase: 'DECODE',
+      title: 'Decode Halt',
+      desc: 'The Control Unit decodes "HLT" and signals the processor to stop execution.',
+      micro: 'Decode(IR) -> Op: HLT',
+      active: ['IR', 'CU'],
+      activeBus: 'none',
+      memState: memoryModified
+    });
+    // Execute
+    steps.push({
+      pc: 5, mar: '0x4', mdr: 'HLT', ir: 'HLT', acc: num1 + num2, out: num1 + num2,
+      phase: 'EXECUTE',
+      title: 'System Halted',
+      desc: `The Fetch-Decode-Execute sequence halts. The program successfully loaded, added, stored, and displayed the sum: ${num1} + ${num2} = ${num1 + num2}.`,
+      micro: 'Processor Stopped',
+      active: ['CU'],
+      activeBus: 'none',
+      memState: memoryModified,
+      halted: true
+    });
+
+    return steps;
+  };
+
+  const steps = generateSteps();
+  const currentStep = steps[currentStepIndex] || steps[0];
+
+  // Auto-play effect
+  useEffect(() => {
+    let timer = null;
+    if (isPlaying) {
+      timer = setInterval(() => {
+        setCurrentStepIndex((prev) => {
+          if (prev >= steps.length - 1) {
+            setIsPlaying(false);
+            return prev;
+          }
+          return prev + 1;
+        });
+      }, speed);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [isPlaying, speed, steps.length]);
+
+  // Handle Input Changes
+  const handleNumChange = (target, value) => {
+    const parsed = Math.max(0, Math.min(999, parseInt(value) || 0));
+    if (target === 1) setNum1(parsed);
+    if (target === 2) setNum2(parsed);
+    resetSimulation();
+  };
+
+  const resetSimulation = () => {
+    setIsPlaying(false);
+    setCurrentStepIndex(0);
+  };
+
+  const stepForward = () => {
+    if (currentStepIndex < steps.length - 1) {
+      setCurrentStepIndex(currentStepIndex + 1);
+    }
+  };
+
+  const stepBackward = () => {
+    if (currentStepIndex > 0) {
+      setCurrentStepIndex(currentStepIndex - 1);
+    }
+  };
+
+  // Helper check if component is active
+  const isActive = (compKey) => currentStep.active.includes(compKey);
+
+  // Glossary/Info database
+  const componentInfo = {
+    'CPU': {
+      title: 'Central Processing Unit (CPU)',
+      subtitle: 'The Brain of the Computer',
+      desc: 'Coordinates all operations, executes instructions, and processes mathematical and logical operations. It contains the Control Unit (CU), Arithmetic Logic Unit (ALU), and high-speed Register files.'
+    },
+    'CU': {
+      title: 'Control Unit (CU)',
+      subtitle: 'The Conductor of the Orchestra',
+      desc: 'Decodes instructions and issues control signals to RAM, ALU, Registers, and I/O devices to orchestrate the Fetch-Decode-Execute cycle.'
+    },
+    'ALU': {
+      title: 'Arithmetic Logic Unit (ALU)',
+      subtitle: 'The Calculator',
+      desc: 'Carries out mathematical addition, subtraction, logical AND/OR evaluations, and comparison operations. It directly communicates with the Accumulator (ACC).'
+    },
+    'PC': {
+      title: 'Program Counter (PC)',
+      subtitle: 'Instruction Tracker',
+      desc: 'A register that holds the memory address of the NEXT instruction to be fetched. It automatically increments after an instruction is fetched to point to the next instruction in sequence.'
+    },
+    'MAR': {
+      title: 'Memory Address Register (MAR)',
+      subtitle: 'The Address Label Maker',
+      desc: 'Holds the memory address currently being read from or written to. This address is placed directly onto the Address Bus.'
+    },
+    'MDR': {
+      title: 'Memory Data Register (MDR)',
+      subtitle: 'The Data Holding Area',
+      desc: 'Holds the actual data or instruction value that was just read from Memory or is about to be written to Memory. It acts as a gateway.'
+    },
+    'IR': {
+      title: 'Instruction Register (IR)',
+      subtitle: 'The Current Task Board',
+      desc: 'Temporarily holds the instruction opcode and operand currently being decoded and executed by the Control Unit.'
+    },
+    'ACC': {
+      title: 'Accumulator (ACC)',
+      subtitle: 'The Workspace Register',
+      desc: 'A temporary storage register inside the CPU that holds the immediate result of the ALU’s calculations. Any value loaded or calculated is kept here.'
+    },
+    'RAM': {
+      title: 'Random Access Memory (RAM)',
+      subtitle: 'The Unified Memory Space',
+      desc: 'A key trait of Von Neumann Architecture: both data (variables) and instructions (code) share the same address space. RAM stores everything needed while the computer is running.'
+    },
+    'ADDRESS_BUS': {
+      title: 'Address Bus (Unidirectional)',
+      subtitle: 'Where to look?',
+      desc: 'Carries physical address signals from the CPU to Memory, allowing the CPU to select specific memory cells. Information flows only one-way: out of the CPU.'
+    },
+    'DATA_BUS': {
+      title: 'Data Bus (Bidirectional)',
+      subtitle: 'What is inside?',
+      desc: 'Carries raw data and instructions between CPU Registers and RAM. It is bi-directional because data can be read from RAM or written back into RAM.'
+    },
+    'CONTROL_BUS': {
+      title: 'Control Bus (Bi/Unidirectional)',
+      subtitle: 'What to do?',
+      desc: 'Carries synchronization pulses and commands (such as Memory Read, Memory Write, and Bus Acknowledgments) from the Control Unit to keep RAM and CPU synchronized.'
+    },
+    'IN_DEV': {
+      title: 'Input Device',
+      subtitle: 'Receiving outside data',
+      desc: 'Provides data to the processor. In our setup, these are the input fields where you set Value 1 and Value 2.'
+    },
+    'OUT_DEV': {
+      title: 'Output Device (Display)',
+      subtitle: 'Outputting results',
+      desc: 'Displays the final output of the computer execution. In this program, it receives the stored calculation from the Accumulator to show the sum.'
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
+      
+      {/* HEADER NAVBAR */}
+      <header className="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md px-6 py-4 sticky top-0 z-10 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 bg-gradient-to-tr from-indigo-600 to-violet-500 rounded-xl shadow-lg shadow-indigo-500/20">
+            <Cpu className="w-6 h-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight bg-gradient-to-r from-indigo-200 via-slate-100 to-indigo-100 bg-clip-text text-transparent">
+              Von Neumann Architecture Simulation
+            </h1>
+            <p className="text-xs text-slate-400">Interactive Fetch-Decode-Execute (FDE) cycle explorer</p>
+          </div>
+        </div>
+        
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={() => setShowHelpModal(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors border border-slate-700/50"
+          >
+            <HelpCircle className="w-4 h-4" />
+            Learn Architecture
+          </button>
+        </div>
+      </header>
+
+      {/* MAIN CONTENT AREA */}
+      <main className="flex-1 max-w-[1700px] w-full mx-auto p-4 lg:p-6 grid grid-cols-1 xl:grid-cols-12 gap-6">
+        
+        {/* LEFT COLUMN: SIMULATION FLOW & BLUEPRINT (8 cols) */}
+        <div className="xl:col-span-8 flex flex-col gap-6">
+          
+          {/* CUSTOMIZABLE INPUT CARD */}
+          <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-4 lg:p-6 shadow-xl backdrop-blur-md">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold text-indigo-300 flex items-center gap-2">
+                  <Sliders className="w-4.5 h-4.5 text-indigo-400 animate-pulse" />
+                  1. Customize Program Inputs
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Adjust the values to calculate. Changing them will automatically reset and load the parameters into the RAM memory banks.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-4 bg-slate-950 p-3 rounded-xl border border-slate-800 self-start md:self-auto">
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-400 font-mono">Value 1 (0x8):</label>
+                  <div className="flex items-center bg-slate-900 border border-slate-700 rounded-md overflow-hidden">
+                    <button 
+                      onClick={() => handleNumChange(1, num1 - 1)}
+                      className="p-1 hover:bg-slate-800 text-slate-300 transition-colors"
+                      disabled={isPlaying}
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input 
+                      type="number" 
+                      value={num1} 
+                      onChange={(e) => handleNumChange(1, e.target.value)}
+                      disabled={isPlaying}
+                      className="w-12 bg-transparent text-center font-bold text-slate-100 text-sm focus:outline-none"
+                    />
+                    <button 
+                      onClick={() => handleNumChange(1, num1 + 1)}
+                      className="p-1 hover:bg-slate-800 text-slate-300 transition-colors"
+                      disabled={isPlaying}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="h-6 w-px bg-slate-800"></div>
+
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-400 font-mono">Value 2 (0x9):</label>
+                  <div className="flex items-center bg-slate-900 border border-slate-700 rounded-md overflow-hidden">
+                    <button 
+                      onClick={() => handleNumChange(2, num2 - 1)}
+                      className="p-1 hover:bg-slate-800 text-slate-300 transition-colors"
+                      disabled={isPlaying}
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input 
+                      type="number" 
+                      value={num2} 
+                      onChange={(e) => handleNumChange(2, e.target.value)}
+                      disabled={isPlaying}
+                      className="w-12 bg-transparent text-center font-bold text-slate-100 text-sm focus:outline-none"
+                    />
+                    <button 
+                      onClick={() => handleNumChange(2, num2 + 1)}
+                      className="p-1 hover:bg-slate-800 text-slate-300 transition-colors"
+                      disabled={isPlaying}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* SYSTEM ARCHITECTURE INTERACTIVE BLUEPRINT */}
+          <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-4 lg:p-6 shadow-xl backdrop-blur-md flex-1 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
+                <h2 className="font-semibold text-slate-200 flex items-center gap-2 text-sm lg:text-base">
+                  <Binary className="w-5 h-5 text-indigo-400" />
+                  Interactive Von Neumann Architecture Blueprint
+                </h2>
+                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-indigo-950 border border-indigo-800 text-indigo-300 tracking-wider">
+                  Live View
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mb-6">
+                Active components glow with <span className="text-indigo-400 font-bold">indigo paths</span> based on the current step. Click any component box to view detailed notes below.
+              </p>
+            </div>
+
+            {/* BLUEPRINT GRID */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 relative mt-2">
+              
+              {/* CPU BLOCK (md:col-span-8) */}
+              <div className={`md:col-span-8 border rounded-2xl p-4 bg-slate-950/60 relative transition-all duration-300 flex flex-col gap-4 ${
+                isActive('CPU') || isActive('ALU') || isActive('CU') || isActive('PC') || isActive('MAR') || isActive('MDR') || isActive('IR') || isActive('ACC')
+                  ? 'border-indigo-500/50 shadow-[0_0_20px_rgba(99,102,241,0.1)]' 
+                  : 'border-slate-800'
+              }`}>
+                {/* Section Header */}
+                <div className="absolute -top-3 left-4 px-3 py-0.5 bg-slate-950 border border-slate-800 rounded-full text-[10px] font-bold text-indigo-400 flex items-center gap-1">
+                  <Cpu className="w-3 h-3" /> CENTRAL PROCESSING UNIT (CPU)
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
+                  
+                  {/* CONTROL UNIT (CU) */}
+                  <div 
+                    onClick={() => setSelectedComponent('CU')}
+                    className={`cursor-pointer rounded-xl p-3 border transition-all duration-200 group relative ${
+                      isActive('CU') 
+                        ? 'border-amber-500 bg-amber-950/30 shadow-lg shadow-amber-500/10' 
+                        : 'border-slate-800 bg-slate-900/50 hover:bg-slate-800/80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-bold text-slate-300 group-hover:text-indigo-300">Control Unit (CU)</span>
+                      <Info className="w-3.5 h-3.5 text-slate-500 group-hover:text-indigo-400" />
+                    </div>
+                    <p className="text-[10px] text-slate-400">Decodes opcodes & issues system timing pulses.</p>
+                    {/* Visual IR Register internally bound here */}
+                    <div className={`mt-3 p-2 rounded border text-center font-mono transition-all ${
+                      isActive('IR') ? 'bg-indigo-950 border-indigo-500 text-indigo-300 scale-[1.02]' : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}>
+                      <div className="text-[9px] text-slate-500">Instruction Register (IR)</div>
+                      <div className="text-xs font-bold">{currentStep.ir}</div>
+                    </div>
+                  </div>
+
+                  {/* ALUS & ACCUMULATOR */}
+                  <div 
+                    onClick={() => setSelectedComponent('ALU')}
+                    className={`cursor-pointer rounded-xl p-3 border transition-all duration-200 group relative ${
+                      isActive('ALU') || isActive('ACC')
+                        ? 'border-emerald-500 bg-emerald-950/20 shadow-lg shadow-emerald-500/10' 
+                        : 'border-slate-800 bg-slate-900/50 hover:bg-slate-800/80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-bold text-slate-300 group-hover:text-emerald-400">Arithmetic Logic Unit (ALU)</span>
+                      <Info className="w-3.5 h-3.5 text-slate-500 group-hover:text-emerald-400" />
+                    </div>
+                    <p className="text-[10px] text-slate-400">Executes calculation (+, -, AND, OR).</p>
+                    
+                    {/* ACC register */}
+                    <div className={`mt-3 p-2 rounded border text-center font-mono transition-all ${
+                      isActive('ACC') ? 'bg-emerald-950 border-emerald-500 text-emerald-300 scale-[1.02]' : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}>
+                      <div className="text-[9px] text-slate-500">Accumulator (ACC)</div>
+                      <div className="text-xs font-bold text-emerald-400">{currentStep.acc}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* CPU REGISTERS DIVISION */}
+                <div className="border-t border-slate-800/80 pt-3">
+                  <div className="text-[10px] text-slate-400 font-mono uppercase mb-2 tracking-wider">Internal CPU Registers</div>
+                  <div className="grid grid-cols-3 gap-3">
+                    
+                    {/* PROGRAM COUNTER (PC) */}
+                    <div 
+                      onClick={() => setSelectedComponent('PC')}
+                      className={`cursor-pointer p-2 rounded-lg border text-center font-mono transition-all duration-200 ${
+                        isActive('PC') ? 'border-indigo-500 bg-indigo-950/40 text-indigo-300 scale-105 shadow-md' : 'border-slate-800 bg-slate-900/40 text-slate-400'
+                      }`}
+                    >
+                      <div className="text-[9px] text-slate-500">PC</div>
+                      <div className="text-xs font-bold">{currentStep.pc}</div>
+                    </div>
+
+                    {/* MAR */}
+                    <div 
+                      onClick={() => setSelectedComponent('MAR')}
+                      className={`cursor-pointer p-2 rounded-lg border text-center font-mono transition-all duration-200 ${
+                        isActive('MAR') ? 'border-amber-500 bg-amber-950/40 text-amber-300 scale-105 shadow-md' : 'border-slate-800 bg-slate-900/40 text-slate-400'
+                      }`}
+                    >
+                      <div className="text-[9px] text-slate-500">MAR</div>
+                      <div className="text-xs font-bold">{currentStep.mar}</div>
+                    </div>
+
+                    {/* MDR */}
+                    <div 
+                      onClick={() => setSelectedComponent('MDR')}
+                      className={`cursor-pointer p-2 rounded-lg border text-center font-mono transition-all duration-200 ${
+                        isActive('MDR') ? 'border-violet-500 bg-violet-950/40 text-violet-300 scale-105 shadow-md' : 'border-slate-800 bg-slate-900/40 text-slate-400'
+                      }`}
+                    >
+                      <div className="text-[9px] text-slate-500">MDR</div>
+                      <div className="text-xs font-bold truncate">{currentStep.mdr}</div>
+                    </div>
+
+                  </div>
+                </div>
+              </div>
+
+              {/* MEMORY BLOCK (md:col-span-4) */}
+              <div className={`md:col-span-4 border rounded-2xl p-4 bg-slate-950/60 relative transition-all duration-300 ${
+                isActive('RAM') 
+                  ? 'border-indigo-500/50 shadow-[0_0_20px_rgba(99,102,241,0.1)]' 
+                  : 'border-slate-800'
+              }`}>
+                {/* Section Header */}
+                <div className="absolute -top-3 left-4 px-3 py-0.5 bg-slate-950 border border-slate-800 rounded-full text-[10px] font-bold text-emerald-400 flex items-center gap-1">
+                  <Database className="w-3 h-3" /> RAM / UNIFIED MEMORY
+                </div>
+
+                <div className="flex flex-col h-full justify-between">
+                  {/* Small Info */}
+                  <div className="text-[9px] text-slate-400 flex justify-between px-1 mb-2">
+                    <span>Address & Value Map</span>
+                    <span className="text-indigo-400 font-mono">Shared RAM Code + Data</span>
+                  </div>
+
+                  {/* MEMORY BANK STACKS */}
+                  <div className="grid grid-cols-2 gap-1.5 overflow-y-auto max-h-[220px] pr-1 scrollbar-thin">
+                    {currentStep.memState.map((cell) => {
+                      const isTargeted = currentStep.mar === cell.addr;
+                      return (
+                        <div 
+                          key={cell.addr}
+                          className={`p-1.5 rounded border text-[11px] font-mono flex flex-col justify-center transition-all ${
+                            isTargeted 
+                              ? 'bg-amber-950/50 border-amber-500 shadow-md shadow-amber-500/10' 
+                              : cell.type === 'instruction' 
+                                ? 'bg-slate-900/40 border-slate-800/80 text-slate-300' 
+                                : 'bg-slate-950/80 border-slate-900 text-indigo-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[9px] text-slate-500">
+                            <span>{cell.addr}</span>
+                            <span className={cell.type === 'instruction' ? 'text-indigo-400' : 'text-emerald-400'}>
+                              {cell.type === 'instruction' ? 'inst' : 'data'}
+                            </span>
+                          </div>
+                          <div className="font-bold text-center py-0.5 truncate">{cell.label}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button 
+                    onClick={() => setSelectedComponent('RAM')}
+                    className="mt-3 w-full text-center text-[10px] text-slate-400 hover:text-white bg-slate-900 border border-slate-800 py-1 rounded hover:bg-slate-800 transition-colors"
+                  >
+                    About Von Neumann Unified Memory ↗
+                  </button>
+                </div>
+              </div>
+
+              {/* INPUT/OUTPUT DEVICES INTERACTIVE BLOCK (Row below CPU/RAM) */}
+              <div className="md:col-span-12 grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                
+                {/* INPUT DEVICE */}
+                <div 
+                  onClick={() => setSelectedComponent('IN_DEV')}
+                  className={`cursor-pointer rounded-xl p-3.5 border transition-all duration-200 bg-slate-950/60 flex items-center justify-between group ${
+                    isActive('IN_DEV') ? 'border-indigo-500 shadow-md' : 'border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 bg-indigo-950/50 border border-indigo-800 rounded-lg text-indigo-400">
+                      <Sliders className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-slate-200 group-hover:text-indigo-300">Input Devices</div>
+                      <p className="text-[10px] text-slate-400">Feeds raw data directly into specific memory coordinates.</p>
+                    </div>
+                  </div>
+                  <div className="font-mono text-xs bg-slate-900 border border-slate-800 px-2 py-1 rounded">
+                    0x8: <span className="text-indigo-300 font-bold">{num1}</span>, 0x9: <span className="text-indigo-300 font-bold">{num2}</span>
+                  </div>
+                </div>
+
+                {/* OUTPUT DEVICE */}
+                <div 
+                  onClick={() => setSelectedComponent('OUT_DEV')}
+                  className={`cursor-pointer rounded-xl p-3.5 border transition-all duration-200 bg-slate-950/60 flex items-center justify-between group ${
+                    isActive('OUT_DEV') ? 'border-emerald-500 bg-emerald-950/10' : 'border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 bg-emerald-950/50 border border-emerald-800 rounded-lg text-emerald-400">
+                      <Monitor className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-slate-200 group-hover:text-emerald-300">Output Monitor</div>
+                      <p className="text-[10px] text-slate-400">Displays calculated sums forwarded from the Accumulator.</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 font-mono text-xs bg-slate-900 border border-slate-800 px-2.5 py-1 rounded">
+                    Sum: <span className="text-emerald-400 font-bold text-sm ml-1">{currentStep.out !== null ? currentStep.out : '--'}</span>
+                  </div>
+                </div>
+
+              </div>
+
+              {/* THREE SYSTEM BUS PATHWAYS */}
+              <div className="md:col-span-12 mt-4 bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-col gap-3">
+                <div className="text-[10px] font-mono uppercase text-slate-400 tracking-wider">System Interconnects (Buses)</div>
+                
+                {/* 1. Address Bus */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <div 
+                    onClick={() => setSelectedComponent('ADDRESS_BUS')}
+                    className="flex items-center gap-2 cursor-pointer group"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                    <span className="text-xs font-bold text-slate-300 group-hover:text-amber-400">Address Bus (CPU ➔ Memory)</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500 sm:text-right">
+                    Current Address: <span className="font-mono text-amber-400 font-bold">{currentStep.mar}</span>
+                  </span>
+                  <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
+                    <div className={`h-full transition-all duration-300 ${
+                      currentStep.activeBus === 'all' ? 'bg-amber-500 w-full animate-pulse' : 'bg-slate-800 w-0'
+                    }`}></div>
+                  </div>
+                </div>
+
+                {/* 2. Data Bus */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <div 
+                    onClick={() => setSelectedComponent('DATA_BUS')}
+                    className="flex items-center gap-2 cursor-pointer group"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-violet-500 inline-block"></span>
+                    <span className="text-xs font-bold text-slate-300 group-hover:text-violet-400">Data Bus (CPU ⇄ Memory)</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500 sm:text-right">
+                    Current Data: <span className="font-mono text-violet-400 font-bold">{currentStep.mdr}</span>
+                  </span>
+                  <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
+                    <div className={`h-full transition-all duration-300 ${
+                      currentStep.activeBus === 'all' ? 'bg-violet-500 w-full animate-pulse' : 'bg-slate-800 w-0'
+                    }`}></div>
+                  </div>
+                </div>
+
+                {/* 3. Control Bus */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <div 
+                    onClick={() => setSelectedComponent('CONTROL_BUS')}
+                    className="flex items-center gap-2 cursor-pointer group"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 inline-block"></span>
+                    <span className="text-xs font-bold text-slate-300 group-hover:text-indigo-400">Control Bus (CPU ➔ Devices)</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500 sm:text-right">
+                    Current Signal: <span className="font-mono text-indigo-400 font-bold">
+                      {currentStep.phase === 'FETCH' ? 'READ_INST' : currentStep.title.includes('RAM') || currentStep.title.includes('Write') ? 'WRITE_DATA' : 'READ_DATA'}
+                    </span>
+                  </span>
+                  <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
+                    <div className={`h-full transition-all duration-300 ${
+                      currentStep.activeBus === 'all' ? 'bg-indigo-500 w-full animate-pulse' : 'bg-slate-800 w-0'
+                    }`}></div>
+                  </div>
+                </div>
+
+              </div>
+
+            </div>
+
+          </div>
+
+          {/* COMPONENT GLOSSARY EXPLORER */}
+          {selectedComponent && (
+            <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-4 lg:p-6 shadow-xl backdrop-blur-md animate-fadeIn">
+              <div className="flex items-start gap-4">
+                <div className="p-3 bg-indigo-950/50 border border-indigo-800 rounded-xl text-indigo-400 mt-1">
+                  <Info className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                    {componentInfo[selectedComponent].title}
+                    <span className="text-xs font-normal text-slate-400">| {componentInfo[selectedComponent].subtitle}</span>
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-2 leading-relaxed">
+                    {componentInfo[selectedComponent].desc}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+        </div>
+
+        {/* RIGHT COLUMN: FDE CONTROLLER & DESCRIPTIONS (4 cols) */}
+        <div className="xl:col-span-4 flex flex-col gap-6">
+          
+          {/* FDE STEPS PLAYER CONTROLLER */}
+          <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-5 lg:p-6 shadow-xl backdrop-blur-md">
+            <h2 className="text-sm font-semibold text-indigo-400 uppercase tracking-wider mb-4">
+              2. FDE Cycle Controller
+            </h2>
+
+            {/* PROGRESS STAGES */}
+            <div className="grid grid-cols-3 gap-2 mb-6">
+              {['FETCH', 'DECODE', 'EXECUTE'].map((p) => {
+                const isActivePhase = currentStep.phase === p;
+                return (
+                  <div 
+                    key={p} 
+                    className={`text-center py-2 rounded-lg border text-xs font-bold transition-all ${
+                      isActivePhase 
+                        ? 'bg-indigo-950 border-indigo-500 text-indigo-200 shadow-md scale-105' 
+                        : 'bg-slate-950 border-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {p}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* BUTTON CONTROLS */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <button 
+                  onClick={stepBackward}
+                  disabled={currentStepIndex === 0}
+                  className="flex-1 flex items-center justify-center gap-1 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:hover:bg-slate-800 text-white rounded-xl text-xs font-semibold transition-colors border border-slate-700/50"
+                  title="Previous Step"
+                >
+                  <SkipForward className="w-4 h-4 rotate-180" />
+                  Prev
+                </button>
+
+                <button 
+                  onClick={() => setIsPlaying(!isPlaying)}
+                  className={`flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-white transition-all shadow-lg ${
+                    isPlaying 
+                      ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/10' 
+                      : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/10'
+                  }`}
+                >
+                  {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  {isPlaying ? 'Pause' : 'Auto Play'}
+                </button>
+
+                <button 
+                  onClick={stepForward}
+                  disabled={currentStepIndex === steps.length - 1}
+                  className="flex-1 flex items-center justify-center gap-1 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:hover:bg-slate-800 text-white rounded-xl text-xs font-semibold transition-colors border border-slate-700/50"
+                  title="Next Step"
+                >
+                  Next
+                  <SkipForward className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 mt-1.5">
+                <button 
+                  onClick={resetSimulation}
+                  className="flex-1 flex items-center justify-center gap-1 px-4 py-2 bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg text-xs font-medium transition-colors border border-slate-800"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Restart Simulation
+                </button>
+
+                {/* Auto play speed slider */}
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-slate-500 font-mono">Speed:</span>
+                  <input 
+                    type="range" 
+                    min="500" 
+                    max="3000" 
+                    step="250"
+                    value={speed} 
+                    onChange={(e) => setSpeed(Number(e.target.value))}
+                    className="w-20 accent-indigo-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* STEP COUNTER / TIMELINE */}
+            <div className="mt-5 pt-4 border-t border-slate-800">
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="text-slate-400 font-mono">Simulation Steps:</span>
+                <span className="text-indigo-400 font-bold font-mono">
+                  {currentStepIndex + 1} / {steps.length}
+                </span>
+              </div>
+              <div className="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+                <div 
+                  className="bg-indigo-500 h-full transition-all duration-300"
+                  style={{ width: `${((currentStepIndex + 1) / steps.length) * 100}%` }}
+                ></div>
+              </div>
+            </div>
+
+          </div>
+
+          {/* ACTIVE EXPLAINER & MICRO-OP BREAKDOWN */}
+          <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-5 lg:p-6 shadow-xl backdrop-blur-md flex-1 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                  3. Live Cycle Explainer
+                </h3>
+                <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-[10px] text-amber-400">
+                  {currentStep.phase} PHASE
+                </span>
+              </div>
+
+              {/* Title of Microstep */}
+              <h4 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                <ArrowRight className="w-4 h-4 text-indigo-400 shrink-0" />
+                {currentStep.title}
+              </h4>
+
+              {/* Description */}
+              <p className="text-xs text-slate-300 mt-3 leading-relaxed bg-slate-950/60 p-3.5 rounded-xl border border-slate-850">
+                {currentStep.desc}
+              </p>
+
+              {/* RTL / Microcode equivalent */}
+              <div className="mt-5">
+                <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wider mb-2">
+                  Register Transfer Notation (RTN)
+                </div>
+                <div className="bg-slate-950 px-3 py-2 rounded-lg border border-slate-800 font-mono text-sm text-center text-indigo-300 font-bold">
+                  {currentStep.micro}
+                </div>
+              </div>
+            </div>
+
+            {/* INSTRUCTION REGISTER TRACKER */}
+            <div className="mt-6 pt-5 border-t border-slate-800">
+              <h5 className="text-[10px] font-mono text-slate-400 uppercase tracking-wider mb-3">
+                Assembly Program Line-by-Line Progress
+              </h5>
+              <div className="space-y-1.5">
+                {getMemory().slice(0, 5).map((inst, idx) => {
+                  const isCurrentPc = currentStep.pc === idx;
+                  const isExecuted = currentStep.pc > idx;
+                  return (
+                    <div 
+                      key={inst.addr}
+                      className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-mono transition-all ${
+                        isCurrentPc 
+                          ? 'bg-indigo-950/40 border border-indigo-500/50 text-slate-100 scale-[1.01]' 
+                          : 'bg-slate-950/40 text-slate-500 border border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        {isExecuted ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                        ) : isCurrentPc ? (
+                          <div className="w-3.5 h-3.5 rounded-full border-2 border-indigo-400 border-t-transparent animate-spin"></div>
+                        ) : (
+                          <span className="w-3.5 h-3.5 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[8px] font-bold">
+                            {idx}
+                          </span>
+                        )}
+                        <span className="font-bold">{inst.addr} : {inst.label}</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400">{inst.desc.split(' ')[0]} {inst.desc.split(' ')[1] || ''}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+
+      </main>
+
+      {/* FOOTER CODA */}
+      <footer className="border-t border-slate-800/80 bg-slate-900/20 py-4 px-6 text-center text-xs text-slate-500">
+        <p>© Simulated Von Neumann Architecture FDE Cycle. Crafted for computer science comprehension.</p>
+      </footer>
+
+      {/* HELP MODAL */}
+      {showHelpModal && (
+        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative animate-scaleIn">
+            <h3 className="text-lg font-bold text-slate-100 flex items-center gap-2 border-b border-slate-800 pb-3 mb-4">
+              <BookOpen className="text-indigo-400 w-5 h-5" />
+              The Von Neumann Architecture Quick-Guide
+            </h3>
+            
+            <div className="text-xs text-slate-300 space-y-4 max-h-[400px] overflow-y-auto pr-2 scrollbar-thin">
+              <p>
+                Proposed in 1945 by mathematician and physicist <strong>John von Neumann</strong>, this architecture forms the theoretical foundation for almost all modern microprocessors.
+              </p>
+              
+              <div className="bg-slate-950 p-3 rounded-lg border border-indigo-950 text-indigo-200">
+                <span className="font-bold block mb-1">🔑 Core Concept: Unified Memory</span>
+                Unlike earlier machines (which stored programs on plugboards or punch cards and data separately), a Von Neumann computer stores **both program instructions and data** inside the exact same Random Access Memory (RAM).
+              </div>
+
+              <h4 className="font-bold text-slate-200 text-sm mt-3">The Five Critical Components</h4>
+              <ul className="list-disc list-inside space-y-2 text-slate-400">
+                <li><strong className="text-slate-200">Control Unit (CU)</strong>: Coordinates the flow of operations and decodes programs.</li>
+                <li><strong className="text-slate-200">Arithmetic Logic Unit (ALU)</strong>: Performs execution of numbers (addition, logical checks).</li>
+                <li><strong className="text-slate-200">Registers</strong>: Tiny, extremely fast temporary internal storage bins (PC, MAR, MDR, IR, ACC).</li>
+                <li><strong className="text-slate-200">Memory (RAM)</strong>: A shared workspace holding instructions and program variables.</li>
+                <li><strong className="text-slate-200">Input/Output Devices</strong>: Let the computer talk with the outside world.</li>
+              </ul>
+
+              <h4 className="font-bold text-slate-200 text-sm mt-3">The Fetch-Decode-Execute (FDE) Cycle</h4>
+              <p>
+                Every computer runs an infinite loop divided into three main phases:
+              </p>
+              <ol className="list-decimal list-inside space-y-1.5 text-slate-400">
+                <li><strong className="text-slate-200">Fetch</strong>: Grab the next command instruction from RAM located at the Program Counter (PC) address, place it into the Instruction Register (IR), and step the PC forward.</li>
+                <li><strong className="text-slate-200">Decode</strong>: The Control Unit decodes the command opcode to understand what action needs to be performed.</li>
+                <li><strong className="text-slate-200">Execute</strong>: Run the instruction (e.g. adding memory values together or outputting values), modifying registers and memory states.</li>
+              </ol>
+            </div>
+
+            <div className="flex justify-end mt-6 border-t border-slate-800 pt-4">
+              <button 
+                onClick={() => setShowHelpModal(false)}
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition-colors"
+              >
+                Close & Explore Simulation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
